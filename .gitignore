@@ -31,5 +31,11 @@ results/run_log.txt
 !results/experiment_summary.json
 !results/charts/
 
+# TLS certificates — never commit private keys
+nginx/certs/*.crt
+nginx/certs/*.key
+nginx/certs/*.pfx
+nginx/certs/*.pem
+
 # DVC
 .dvc/tmp/

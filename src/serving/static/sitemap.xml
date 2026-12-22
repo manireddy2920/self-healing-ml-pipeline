@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+
+  <!-- Public-facing login page -->
+  <url>
+    <loc>https://watchman.local/</loc>
+    <changefreq>monthly</changefreq>
+    <priority>1.0</priority>
+  </url>
+
+  <!-- Legal pages (publicly accessible without login) -->
+  <url>
+    <loc>https://watchman.local/Privacy_Policy</loc>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
+  </url>
+
+  <url>
+    <loc>https://watchman.local/Terms_and_Conditions</loc>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
+  </url>
+
+  <!-- API health endpoint -->
+  <url>
+    <loc>https://watchman.local/health</loc>
+    <changefreq>always</changefreq>
+    <priority>0.1</priority>
+  </url>
+
+</urlset>

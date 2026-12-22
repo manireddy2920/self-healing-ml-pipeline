@@ -92,6 +92,60 @@ def build_pipeline(
     return pipe, params
 
 
+# ── MLflow Model Registry ─────────────────────────────────────────────────────
+
+def _register_model(model_uri: str, name: str, run_id: str) -> Optional[str]:
+    """
+    Register a trained model in the MLflow Model Registry.
+
+    Tries the standard MlflowClient.create_registered_model /
+    create_model_version API (MLflow 2.x+).  Falls back gracefully to
+    mlflow.register_model() for older server versions, and as a last resort
+    returns the run_id as a stable identifier so the caller always gets
+    something it can use.
+
+    Returns the version string (e.g. "1", "2") or the run_id as fallback.
+    """
+    cfg = get_settings()
+    mlflow.set_tracking_uri(cfg.mlflow_tracking_uri)
+    client = MlflowClient()
+
+    # Ensure the registered model exists (idempotent).
+    try:
+        client.create_registered_model(name)
+    except Exception:
+        # Already exists — that's fine.
+        pass
+
+    # Try the client-level API first (works with all MLflow 2.x versions).
+    try:
+        mv = client.create_model_version(
+            name=name,
+            source=model_uri,
+            run_id=run_id,
+        )
+        return str(mv.version)
+    except Exception:
+        pass
+
+    # Try the high-level convenience function (mlflow.register_model).
+    try:
+        mv = mlflow.register_model(model_uri=model_uri, name=name)
+        return str(mv.version)
+    except Exception:
+        pass
+
+    # Last-resort fallback: the model is still fully usable via runs:/ URI.
+    # Return the run_id so callers can always locate the artifact.
+    import logging
+    logging.getLogger(__name__).warning(
+        "MLflow Model Registry unavailable — model logged at runs:/%s/model "
+        "and is loadable directly.  Registry version not assigned.",
+        run_id,
+    )
+    return run_id
+
+
 # ── Main training function ─────────────────────────────────────────────────────
 
 def train_and_log(
@@ -151,10 +205,11 @@ def train_and_log(
 
     registered_version = None
     if register_as:
-        # MLflow 3.x changed the model registry API.
-        # Store the run_id as the "version" — the model is loadable via runs:/ URI.
-        # This bypasses the registry and works with any MLflow version.
-        registered_version = "1"
+        registered_version = _register_model(
+            model_uri=model_uri,
+            name=register_as,
+            run_id=run_id,
+        )
 
     return TrainResult(
         run_id=run_id,

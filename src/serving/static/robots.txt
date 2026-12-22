@@ -1,0 +1,6 @@
+User-agent: *
+# The dashboard requires authentication — no public content to index.
+Disallow: /
+
+# Allow crawlers to find the sitemap
+Sitemap: https://watchman.local/sitemap.xml
