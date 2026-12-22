@@ -12,17 +12,24 @@ POST /retrain/trigger       ml_engineer/admin — force retraining
 POST /model/rollback        admin — revert to previous champion
 GET  /audit-log             admin — full audit trail
 GET  /health                Public — liveness probe
+GET  /robots.txt            Public — crawler policy
+GET  /sitemap.xml           Public — XML sitemap
 """
-from __future__ import annotations
-
 import contextlib
 import datetime
+import os
+import pathlib
 
 import pandas as pd
-from fastapi import FastAPI, Depends, HTTPException, Query
+from fastapi import FastAPI, Depends, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import OAuth2PasswordRequestForm
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from slowapi.util import get_remote_address
 from sqlalchemy.orm import Session
 from typing import List, Optional
 
@@ -41,6 +48,12 @@ from src.db.session import get_db, SessionLocal, get_engine, Base
 from src.db.seed import seed as seed_users
 from src.ingestion.schema import ALL_FEATURES
 from src.serving.model_store import get_store
+
+# ── Rate limiter (spam/bot protection on auth endpoints) ──────────────────────
+limiter = Limiter(key_func=get_remote_address, default_limits=["200/minute"])
+
+# ── Static files directory ────────────────────────────────────────────────────
+_STATIC_DIR = pathlib.Path(__file__).parent / "static"
 
 
 # ── Lifespan ───────────────────────────────────────────────────────────────────
@@ -62,16 +75,68 @@ async def lifespan(app: FastAPI):
 # ── App ────────────────────────────────────────────────────────────────────────
 
 app = FastAPI(
-    title="Self-Healing ML Pipeline API",
+    title="Watchman — Self-Healing ML Pipeline API",
+    description=(
+        "Watchman monitors ML models for data drift, triggers automated retraining, "
+        "validates challengers against the champion, and hot-swaps the production model "
+        "without downtime."
+    ),
     version="1.0.0",
     lifespan=lifespan,
 )
+
+# Rate limiter error handler
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=["https://watchman.local"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+
+# Mount static files (robots.txt, sitemap.xml, social preview image, favicon)
+if _STATIC_DIR.exists():
+    app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
+
+
+# ── Custom 404 handler ─────────────────────────────────────────────────────────
+
+@app.exception_handler(404)
+async def not_found_handler(request: Request, exc: HTTPException):
+    return JSONResponse(
+        status_code=404,
+        content={
+            "error": "Not Found",
+            "message": (
+                f"The endpoint '{request.url.path}' does not exist on the Watchman API. "
+                "See /docs for available endpoints."
+            ),
+            "docs": "/docs",
+            "health": "/health",
+        },
+    )
+
+
+# ── SEO / crawler endpoints ────────────────────────────────────────────────────
+
+@app.get("/robots.txt", include_in_schema=False, tags=["seo"])
+def robots_txt():
+    """Serve robots.txt for web crawlers."""
+    path = _STATIC_DIR / "robots.txt"
+    if path.exists():
+        return FileResponse(str(path), media_type="text/plain")
+    return JSONResponse(status_code=404, content={"error": "robots.txt not found"})
+
+
+@app.get("/sitemap.xml", include_in_schema=False, tags=["seo"])
+def sitemap_xml():
+    """Serve XML sitemap."""
+    path = _STATIC_DIR / "sitemap.xml"
+    if path.exists():
+        return FileResponse(str(path), media_type="application/xml")
+    return JSONResponse(status_code=404, content={"error": "sitemap.xml not found"})
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -86,7 +151,9 @@ class TokenResponse(BaseModel):
 
 
 @app.post("/auth/login", response_model=TokenResponse, tags=["auth"])
+@limiter.limit("10/minute")
 def login(
+    request: Request,
     form: OAuth2PasswordRequestForm = Depends(),
     db: Session = Depends(get_db),
 ):
