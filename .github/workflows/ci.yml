@@ -36,6 +36,7 @@ jobs:
                       fastapi "uvicorn[standard]" python-multipart \
                       scikit-learn lightgbm numpy pandas scipy pyarrow \
                       mlflow httpx python-dotenv structlog tenacity \
+                      slowapi evidently \
                       pytest pytest-cov pytest-asyncio
 
       - name: Lint
