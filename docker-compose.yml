@@ -55,6 +55,7 @@ services:
     volumes:
       - ./data:/app/data
       - mlflow_artifacts:/app/mlruns
+    # Port exposed directly for dev access + through Nginx in production
     ports:
       - "8000:8000"
     depends_on:
@@ -103,7 +104,7 @@ services:
       - prefect-server
     command: >
       sh -c "sleep 10 &&
-             python -m src.orchestration.pipeline &&
+             python -c 'from src.orchestration.pipeline import deploy; deploy()' &&
              prefect worker start --pool default-agent-pool"
     restart: unless-stopped
 
@@ -115,12 +116,30 @@ services:
     env_file: .env
     environment:
       STREAMLIT_API_URL: http://api:8000
-    ports:
-      - "8501:8501"
+    # Port NOT exposed publicly — Nginx is the only public entry point
+    expose:
+      - "8501"
     depends_on:
+      - api
+    restart: unless-stopped
+
+  # ── Nginx (HTTPS reverse proxy) ─────────────────────────────────────────────
+  nginx:
+    image: nginx:1.25-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+      # ACME challenge directory for Let's Encrypt (unused in self-signed mode)
+      - certbot_www:/var/www/certbot:ro
+    depends_on:
+      - dashboard
       - api
     restart: unless-stopped
 
 volumes:
   postgres_data:
   mlflow_artifacts:
+  certbot_www:
