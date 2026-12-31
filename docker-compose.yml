@@ -116,9 +116,9 @@ services:
     env_file: .env
     environment:
       STREAMLIT_API_URL: http://api:8000
-    # Port NOT exposed publicly — Nginx is the only public entry point
-    expose:
-      - "8501"
+    # Exposed directly on 8501 (HTTP, no cert warning) and through Nginx on 443
+    ports:
+      - "8501:8501"
     depends_on:
       - api
     restart: unless-stopped
